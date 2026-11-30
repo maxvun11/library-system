@@ -1,3 +1,7 @@
+<?php
+session_start();
+require_once 'config.php';
+?>
 <!DOCTYPE html>
 <html>
     <head>
@@ -8,20 +12,6 @@
         <?php include('nav.php'); ?>
         <div class='main'>
         <?php
-            session_start();
-            
-
-            $dbHost = "localhost";
-            $dbUsername = "root";
-            $dbPassword = "";
-            $dbName = "book_exchange_system";
-
-            $conn = mysqli_connect($dbHost, $dbUsername, $dbPassword, $dbName);
-
-            if(!$conn) {
-                die("Connection failed: " . mysqli_connect_error());
-            }
-
             if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 for ($i = 0; $i < count($_SESSION["pendingListKey"]); $i++) {
                     if ($_POST["status".$_SESSION["pendingListKey"][$i]] == "accomplished") {

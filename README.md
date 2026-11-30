@@ -1,6 +1,6 @@
 # Library Exchange System
 
-Run the project with WampServer and import `database.sql` for a fresh database.
+Run the project with WampServer, set the database credentials in `config.php`, and import `database.sql` for a fresh database.
 
 For an existing `book_exchange_system` database, run `database_migration_offered_book.sql` once to add the selected-offer field while preserving existing accounts and books.
 

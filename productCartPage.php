@@ -1,4 +1,7 @@
-<?php session_start(); ?>
+<?php
+session_start();
+require_once 'config.php';
+?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -41,20 +44,6 @@
                         unset($_SESSION[$cartKey][$cartIndex]);
                         $_SESSION[$cartKey] = array_values($_SESSION[$cartKey]);
                     }
-                }
-
-                // Database connection
-                $servername = "localhost";
-                $username = "root";
-                $password = "";
-                $dbname = "book_exchange_system";
-
-                // Create connection
-                $conn = mysqli_connect($servername, $username, $password, $dbname);
-
-                // Check connection
-                if (!$conn) {
-                    die("Connection failed: " . mysqli_connect_error());
                 }
 
                 if ($userId > 0 && isset($_SESSION[$cartKey])) {

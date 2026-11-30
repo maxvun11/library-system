@@ -24,15 +24,7 @@ if (!isset($_SESSION['username'])) {
     exit;
 }
 
-$dbHost = 'localhost';
-$dbUsername = 'root';
-$dbPassword = '';
-$dbName = 'book_exchange_system';
-$conn = mysqli_connect($dbHost, $dbUsername, $dbPassword, $dbName);
-
-if (!$conn) {
-    die("Connection failed: " . mysqli_connect_error());
-}
+require_once 'config.php';
 
 $userId = (int) ($_SESSION['userId'] ?? 0);
 $exchangeMessage = $_SESSION['exchangeMessage'] ?? '';

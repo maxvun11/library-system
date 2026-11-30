@@ -1,3 +1,4 @@
+<?php require_once 'config.php'; ?>
 <!DOCTYPE html>
 <html>
 <head>
@@ -34,15 +35,6 @@
 
            <div class="book-list">
             <?php
-            $db_host = 'localhost';
-            $db_username = 'root';
-            $db_password = '';
-            $db_name = 'book_exchange_system';
-            $conn = new mysqli($db_host, $db_username, $db_password, $db_name);
-            if ($conn->connect_error) {
-                die("Connection failed: " . $conn->connect_error);
-            }
-
             $sortColumns = [
                 'age' => 'b.book_age',
                 'conditions' => 'b.book_condition',

@@ -1,57 +1,41 @@
 <?php
 session_start();
+require_once 'config.php';
 
-$databaseHost = 'localhost';
-$databaseName = 'book_exchange_system';
-$databaseUsername = 'root';
-$databasePassword = '';
-$mysqli = mysqli_connect($databaseHost, $databaseUsername, $databasePassword, $databaseName);
-
-if (!$mysqli) {
-    die("Database connection failed: " . mysqli_connect_error());
-}
-
-$usernameErr = $emailErr = $passwordErr = "";
-$username = $email = $password = "";
+$usernameErr = $passwordErr = "";
+$username = $password = "";
 $registrationError = "";
 
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
     $username = trim($_POST["username"] ?? "");
-    $email = trim($_POST["email"] ?? "");
     $password = $_POST["password"] ?? "";
 
     if ($username === "") {
         $usernameErr = "Please fill in your username.";
     }
 
-    if ($email === "") {
-        $emailErr = "Email is required.";
-    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $emailErr = "Invalid email format.";
-    }
-
     if (trim($password) === "") {
         $passwordErr = "Password is required.";
     }
 
-    if (isset($_POST["Register"]) && $usernameErr === "" && $emailErr === "" && $passwordErr === "") {
-        $statement = mysqli_prepare($mysqli, "INSERT INTO user (username, email, password) VALUES (?, ?, ?)");
+    if (isset($_POST["Register"]) && $usernameErr === "" && $passwordErr === "") {
+        $statement = mysqli_prepare($conn, "INSERT INTO user (username, password) VALUES (?, ?)");
         if (!$statement) {
-            die("Registration failed: " . mysqli_error($mysqli));
+            die("Registration failed: " . mysqli_error($conn));
         }
 
-        mysqli_stmt_bind_param($statement, "sss", $username, $email, $password);
+        mysqli_stmt_bind_param($statement, "ss", $username, $password);
         if (mysqli_stmt_execute($statement)) {
             $_SESSION["username"] = $username;
-            $_SESSION["userId"] = mysqli_insert_id($mysqli);
+            $_SESSION["userId"] = mysqli_insert_id($conn);
             mysqli_stmt_close($statement);
-            mysqli_close($mysqli);
+            mysqli_close($conn);
             header("Location: userPage.php");
             exit;
         }
 
-        if (mysqli_errno($mysqli) === 1062) {
-            $registrationError = "That username or email is already registered.";
+        if (mysqli_errno($conn) === 1062) {
+            $registrationError = "That username is already registered.";
         } else {
             $registrationError = "Registration failed: " . mysqli_stmt_error($statement);
         }
@@ -59,7 +43,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     }
 }
 
-mysqli_close($mysqli);
+mysqli_close($conn);
 ?>
 <!DOCTYPE html>
 <html>
@@ -81,11 +65,6 @@ mysqli_close($mysqli);
         <label for="username">Username:</label>
         <input type="text" id="username" name="username" value="<?php echo htmlspecialchars($username, ENT_QUOTES, 'UTF-8'); ?>" required>
         <span class="error"><?php echo htmlspecialchars($usernameErr, ENT_QUOTES, 'UTF-8'); ?></span>
-      </div>
-      <div class="row">
-        <label for="email">Email:</label>
-        <input type="email" id="email" name="email" value="<?php echo htmlspecialchars($email, ENT_QUOTES, 'UTF-8'); ?>" required>
-        <span class="error"><?php echo htmlspecialchars($emailErr, ENT_QUOTES, 'UTF-8'); ?></span>
       </div>
       <div class="row">
         <label for="password">Password:</label>

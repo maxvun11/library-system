@@ -1,4 +1,7 @@
-<?php session_start(); ?>
+<?php
+session_start();
+require_once 'config.php';
+?>
 <!DOCTYPE html>
 <html>
 <head>
@@ -19,17 +22,6 @@
 
         $username = $_SESSION["username"] ?? "";
         $userId = $_SESSION["userId"] ?? 0;
-
-        $db_host = 'localhost';
-        $db_username = 'root';
-        $db_password = '';
-        $db_name = 'book_exchange_system';
-
-        $conn = mysqli_connect($db_host, $db_username, $db_password, $db_name);
-
-        if ($conn->connect_error) {
-            die("Connection failed: " . $conn->connect_error);
-        }
 
         $request = null;
         $offerBooks = [];

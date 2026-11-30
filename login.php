@@ -1,3 +1,7 @@
+<?php
+session_start();
+require_once 'config.php';
+?>
 <!DOCTYPE html>
 <html>
     <head>
@@ -8,24 +12,7 @@
     <body>
         <?php include 'header.php'; ?>
         <?php include('nav.php'); ?>
-        <?php 
-            session_start();
-            
-
-            // Database configuration
-            $dbHost = 'localhost';
-            $dbUsername = 'root';
-            $dbPassword = '';
-            $dbName = 'book_exchange_system';
-
-            // Connect to database
-            $conn = mysqli_connect($dbHost, $dbUsername, $dbPassword, $dbName);
-
-            // Check connection
-            if (!$conn) {
-                die("Connection failed: " . mysqli_connect_error());
-            }
-
+        <?php
             $sql = "SELECT * FROM user";
             $result = mysqli_query($conn, $sql);
             
