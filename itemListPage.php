@@ -1,104 +1,64 @@
-<?php require_once 'config.php'; ?>
-<!DOCTYPE html>
-<html>
-<head>
-    <title>Item List Page</title>
-    <link rel="stylesheet" href="itemListStyles.css">
-</head>
-<body>
-    <?php include 'header.php'; ?>
-    <?php include('nav.php');?>
+<?php
+require 'config.php';
 
-    <h1>Item List Page</h1>
-    
+$sortOptions = [
+    'title' => ['Title', 'b.book_title'],
+    'age' => ['Book age', 'CAST(b.book_age AS UNSIGNED)'],
+    'condition' => ['Condition', 'b.book_condition'],
+    'price' => ['Price', 'b.book_price'],
+];
+$title = trim($_GET['title'] ?? '');
+$author = trim($_GET['author'] ?? '');
+$sort = isset($sortOptions[$_GET['sort'] ?? '']) ? $_GET['sort'] : 'title';
 
-    <form method="post" action="">
-        <label>Search Title:</label>
-        <input type="text" name="search_title">
-        <label>Search Author:</label>
-        <input type="text" name="search_author">
-        <input type="submit" name="search" value="Search">
-    </form>
+// ORDER BY comes from the whitelist above, never from user input.
+$statement = $conn->prepare(
+    "SELECT b.*, u.username AS uploader
+     FROM book b
+     JOIN user u ON u.user_id = b.user_id
+     WHERE b.upload_status = 'accomplished'
+       AND b.book_title LIKE ?
+       AND COALESCE(b.book_author, '') LIKE ?
+     ORDER BY {$sortOptions[$sort][1]}, b.book_title"
+);
+$titlePattern = "%$title%";
+$authorPattern = "%$author%";
+$statement->bind_param('ss', $titlePattern, $authorPattern);
+$statement->execute();
+$books = $statement->get_result()->fetch_all(MYSQLI_ASSOC);
 
-    <form method="post" action="">
-        <label>Sort By:</label>
-        <select name="sort_by">
-            <option value=""> </option> <!-- Blank option -->
-            <option value="age">Book Age</option>
-            <option value="conditions">Condition</option>
-            <option value="price">Price</option>
-            <option value="rate">Rate</option>
-        </select>
-        <input type="submit" name="sort" value="Sort">
+$pageTitle = 'Browse books';
+include 'header.php';
+?>
+<main class="main">
+  <h1>Browse books</h1>
+  <form class="card toolbar" method="get">
+    <input type="search" name="title" value="<?php echo e($title); ?>" placeholder="Title" aria-label="Search by title">
+    <input type="search" name="author" value="<?php echo e($author); ?>" placeholder="Author" aria-label="Search by author">
+    <select name="sort" aria-label="Sort by">
+      <?php foreach ($sortOptions as $value => [$label]): ?>
+        <option value="<?php echo $value; ?>"<?php echo $value === $sort ? ' selected' : ''; ?>>Sort: <?php echo $label; ?></option>
+      <?php endforeach; ?>
+    </select>
+    <input type="submit" value="Search">
+  </form>
 
-    </form>
-
-           <div class="book-list">
-            <?php
-            $sortColumns = [
-                'age' => 'b.book_age',
-                'conditions' => 'b.book_condition',
-                'price' => 'b.book_price',
-                'rate' => 'b.book_rate'
-            ];
-            $query = "SELECT b.*, u.username AS uploader_username
-                      FROM book b
-                      JOIN user u ON u.user_id = b.user_id
-                      WHERE b.upload_status = 'accomplished'";
-
-            if (isset($_POST['sort'])) {
-                $sortBy = $_POST['sort_by'] ?? '';
-                $query .= " ORDER BY " . ($sortColumns[$sortBy] ?? 'b.book_title');
-                $result = $conn->query($query);
-            } elseif (isset($_POST['search'])) {
-                $searchTitle = '%' . trim($_POST['search_title'] ?? '') . '%';
-                $searchAuthor = '%' . trim($_POST['search_author'] ?? '') . '%';
-                $query .= " AND b.book_title LIKE ? AND b.book_author LIKE ? ORDER BY b.book_title";
-                $statement = $conn->prepare($query);
-                if (!$statement) {
-                    die("Could not prepare book search: " . $conn->error);
-                }
-                $statement->bind_param("ss", $searchTitle, $searchAuthor);
-                if (!$statement->execute()) {
-                    die("Could not search books: " . $statement->error);
-                }
-                $result = $statement->get_result();
-            } else {
-                $query .= " ORDER BY b.book_title";
-                $result = $conn->query($query);
-            }
-
-            if (!$result) {
-                die("Could not load books: " . $conn->error);
-            }
-
-            if ($result->num_rows > 0) {
-                while ($row = $result->fetch_assoc()) {
-                    echo "<a href='itemDetailPage.php?id=" . $row["book_id"] . "' class='book-card-link'>";
-                    echo "<div class='book-card'>";
-                    echo "<h2>" . htmlspecialchars($row["book_title"], ENT_QUOTES, 'UTF-8') . "</h2>";
-                    echo "<p>Author: " . htmlspecialchars($row["book_author"] ?? '', ENT_QUOTES, 'UTF-8') . "</p>";
-                    echo "<p class='book-uploader'>Uploaded by: " . htmlspecialchars($row["uploader_username"], ENT_QUOTES, 'UTF-8') . "</p>";
-                    echo "<p>Book Age: " . htmlspecialchars($row["book_age"] ?? '', ENT_QUOTES, 'UTF-8') . "</p>";
-                    echo "<p>Condition: " . htmlspecialchars($row["book_condition"] ?? 'Not specified', ENT_QUOTES, 'UTF-8') . "</p>";
-                    echo "<p>Price: RM " . htmlspecialchars($row["book_price"] ?? '', ENT_QUOTES, 'UTF-8') . "</p>";
-                    echo "<p>Rate: " . htmlspecialchars($row["book_rate"] ?? 'Not rated', ENT_QUOTES, 'UTF-8') . "</p>";
-                    echo "</div>";
-                    echo "</a>";
-                }
-            } else {
-                echo "0 results";
-            }
-
-            if (isset($statement)) {
-                $statement->close();
-            }
-            // Close database connection
-            $conn->close();
-            ?>
-        </div>
-        <?php include 'footer.php'; ?> 
-</body>
-
-</html>
-
+  <?php if (!$books): ?>
+    <p class="message">No books found.</p>
+  <?php endif; ?>
+  <div class="book-list">
+    <?php foreach ($books as $book): ?>
+      <a class="book-card-link" href="itemDetailPage.php?id=<?php echo (int) $book['book_id']; ?>">
+        <article class="card">
+          <h2><?php echo e($book['book_title']); ?></h2>
+          <p>Author: <?php echo e($book['book_author']); ?></p>
+          <p>Uploaded by: <?php echo e($book['uploader']); ?></p>
+          <p>Age: <?php echo e($book['book_age']); ?> years</p>
+          <p>Condition: <?php echo e($book['book_condition'] ?? 'Not specified'); ?></p>
+          <p>Price: RM <?php echo e($book['book_price']); ?></p>
+        </article>
+      </a>
+    <?php endforeach; ?>
+  </div>
+</main>
+<?php include 'footer.php'; ?>

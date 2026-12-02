@@ -1,258 +1,107 @@
 <?php
-session_start();
-require_once 'config.php';
+require 'config.php';
+
+$userId = requireLogin();
+$cart = $_SESSION['cart'] ?? [];
+
+if (isset($_POST['removeItem'])) {
+    $_SESSION['cart'] = array_values(array_diff($cart, [(int) $_POST['removeItem']]));
+    redirect('productCartPage.php');
+}
+
+$purchased = [];
+$unavailableCount = 0;
+
+if (isset($_POST['purchase'])) {
+    $select = $conn->prepare(
+        "SELECT book_title, book_price FROM book
+         WHERE book_id = ? AND upload_status = 'accomplished' AND user_id <> ?"
+    );
+    // The status check makes this a no-op if someone else bought the book first.
+    $markSold = $conn->prepare(
+        "UPDATE book SET upload_status = 'sold'
+         WHERE book_id = ? AND upload_status = 'accomplished' AND user_id <> ?"
+    );
+    $clearRequests = $conn->prepare('DELETE FROM book_exchange WHERE book_id = ? OR offered_book_id = ?');
+
+    foreach ($cart as $bookId) {
+        $select->bind_param('ii', $bookId, $userId);
+        $select->execute();
+        $book = $select->get_result()->fetch_assoc();
+
+        $markSold->bind_param('ii', $bookId, $userId);
+        if ($book && $markSold->execute() && $markSold->affected_rows === 1) {
+            $clearRequests->bind_param('ii', $bookId, $bookId);
+            $clearRequests->execute();
+            $purchased[] = $book;
+        } else {
+            $unavailableCount++;
+        }
+    }
+    $_SESSION['cart'] = $cart = [];
+}
+
+$books = [];
+if ($cart) {
+    $ids = implode(',', array_map('intval', $cart));
+    $statement = $conn->prepare(
+        "SELECT book_id, book_title, book_price FROM book
+         WHERE book_id IN ($ids) AND upload_status = 'accomplished' AND user_id <> ?"
+    );
+    $statement->bind_param('i', $userId);
+    $statement->execute();
+    $books = array_column($statement->get_result()->fetch_all(MYSQLI_ASSOC), null, 'book_id');
+}
+
+$pageTitle = 'Your cart';
+include 'header.php';
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Product Cart</title>
-    <link rel="stylesheet" href="cartStyles.css">
-</head>
-<body>
-<?php include 'header.php'; ?>
-    <?php include('nav.php');?>
-    <div class="main-container">
-        <h1>Product Cart</h1>
-        <div class="cart-container">
-            <h2>Selected Items</h2>
-            <div class="cart-items">
-                <?php
-                $userId = (int) ($_SESSION["userId"] ?? 0);
-                $cartKey = "cart" . $userId;
+<main class="main">
+  <h1>Your cart</h1>
 
-                // Function to add item to cart
-                function addItemToCart($itemId, $userId) {
-                    $cartKey = "cart" . $userId;
-                    if (!isset($_SESSION[$cartKey])) {
-                        $_SESSION[$cartKey] = [];
-                    }
-                    if (!in_array($itemId, $_SESSION[$cartKey], true)) {
-                        $_SESSION[$cartKey][] = $itemId;
-                    }
-                }
-
-                // Function to remove item from cart
-                function removeItemFromCart($itemId, $userId) {
-                    $cartKey = "cart" . $userId;
-                    if (!isset($_SESSION[$cartKey])) {
-                        return;
-                    }
-                    $cartIndex = array_search((int) $itemId, $_SESSION[$cartKey], true);
-                    if ($cartIndex !== false) {
-                        unset($_SESSION[$cartKey][$cartIndex]);
-                        $_SESSION[$cartKey] = array_values($_SESSION[$cartKey]);
-                    }
-                }
-
-                if ($userId > 0 && isset($_SESSION[$cartKey])) {
-                    $normalizedCart = [];
-                    foreach ($_SESSION[$cartKey] as $key => $value) {
-                        $itemId = is_numeric($value) ? (int) $value : (int) $key;
-                        if ($itemId > 0 && !in_array($itemId, $normalizedCart, true)) {
-                            $normalizedCart[] = $itemId;
-                        }
-                    }
-                    $_SESSION[$cartKey] = $normalizedCart;
-                }
-
-                // Check if it's an AJAX request and the addItem parameter is set
-                if(isset($_POST['addItem'])) {
-                    $itemId = (int) ($_POST['itemId'] ?? 0);
-                    if ($userId <= 0 || $itemId <= 0) {
-                        http_response_code(400);
-                        exit();
-                    }
-                    $availabilityStatement = $conn->prepare(
-                        "SELECT book_id FROM book
-                         WHERE book_id = ? AND upload_status = 'accomplished' AND user_id <> ?"
-                    );
-                    if (!$availabilityStatement) {
-                        die("Could not prepare book availability check: " . $conn->error);
-                    }
-                    $availabilityStatement->bind_param("ii", $itemId, $userId);
-                    if (!$availabilityStatement->execute()) {
-                        die("Could not check book availability: " . $availabilityStatement->error);
-                    }
-                    $isAvailable = $availabilityStatement->get_result()->num_rows === 1;
-                    $availabilityStatement->close();
-                    if (!$isAvailable) {
-                        http_response_code(404);
-                        exit();
-                    }
-                    addItemToCart($itemId, $userId);
-                    http_response_code(200);
-                    exit();
-                }
-
-                // Check if an item is removed from cart
-                if(isset($_POST['removeItem'])) {
-                    $itemId = (int) ($_POST['itemId'] ?? 0);
-                    if ($userId > 0) {
-                        removeItemFromCart($itemId, $userId);
-                    }
-                }
-
-                $purchaseRequested = isset($_POST['purchase']);
-                $purchasedBooks = [];
-                $unavailableBooks = [];
-                $purchaseTotal = 0.0;
-                $purchaseError = "";
-                if ($purchaseRequested) {
-                    if ($userId <= 0) {
-                        $purchaseError = "Please log in before purchasing books.";
-                    } elseif (empty($_SESSION[$cartKey])) {
-                        $purchaseError = "Your cart is empty.";
-                    } else {
-                        foreach ($_SESSION[$cartKey] as $itemId) {
-                            $itemId = (int) $itemId;
-                            $bookStatement = $conn->prepare(
-                                "SELECT book_title, book_price FROM book
-                                 WHERE book_id = ? AND upload_status = 'accomplished' AND user_id <> ?"
-                            );
-                            if (!$bookStatement) {
-                                die("Could not prepare book lookup: " . $conn->error);
-                            }
-                            $bookStatement->bind_param("ii", $itemId, $userId);
-                            if (!$bookStatement->execute()) {
-                                die("Could not check book availability: " . $bookStatement->error);
-                            }
-                            $book = $bookStatement->get_result()->fetch_assoc();
-                            $bookStatement->close();
-
-                            if (!$book) {
-                                $unavailableBooks[] = $itemId;
-                                continue;
-                            }
-
-                            $delistStatement = $conn->prepare(
-                                "UPDATE book SET upload_status = 'sold'
-                                 WHERE book_id = ? AND upload_status = 'accomplished' AND user_id <> ?"
-                            );
-                            if (!$delistStatement) {
-                                die("Could not prepare book delisting: " . $conn->error);
-                            }
-                            $delistStatement->bind_param("ii", $itemId, $userId);
-                            if (!$delistStatement->execute()) {
-                                die("Could not delist purchased book: " . $delistStatement->error);
-                            }
-                            $wasDelisted = $delistStatement->affected_rows === 1;
-                            $delistStatement->close();
-
-                            if (!$wasDelisted) {
-                                $unavailableBooks[] = $itemId;
-                                continue;
-                            }
-
-                            $purchasedBooks[] = [
-                                "book_id" => $itemId,
-                                "book_title" => $book["book_title"],
-                                "book_price" => (float) $book["book_price"]
-                            ];
-                            $purchaseTotal += (float) $book["book_price"];
-
-                            $requestCleanup = $conn->prepare(
-                                "DELETE FROM book_exchange WHERE book_id = ? OR offered_book_id = ?"
-                            );
-                            if (!$requestCleanup) {
-                                die("Could not prepare exchange request cleanup: " . $conn->error);
-                            }
-                            $requestCleanup->bind_param("ii", $itemId, $itemId);
-                            if (!$requestCleanup->execute()) {
-                                die("Could not clear exchange requests for purchased book: " . $requestCleanup->error);
-                            }
-                            $requestCleanup->close();
-                        }
-                        $_SESSION[$cartKey] = [];
-                    }
-                }
-
-                // Display selected items in the cart
-                if (isset($_SESSION["userId"])) {
-                    if (isset($_SESSION['cart'.$userId]) && !empty($_SESSION['cart'.$userId])) {
-                        foreach ($_SESSION['cart'.$userId] as $itemId) {
-                            $sql = "SELECT book_title, book_price FROM book
-                                    WHERE book_id = ? AND upload_status = 'accomplished' AND user_id <> ?";
-                            $stmt = $conn->prepare($sql);
-                            if (!$stmt) {
-                                die("Could not prepare cart item lookup: " . $conn->error);
-                            }
-                            $stmt->bind_param("ii", $itemId, $userId);
-                            if (!$stmt->execute()) {
-                                die("Could not load cart item: " . $stmt->error);
-                            }
-                            $result = $stmt->get_result();
-                            if ($result->num_rows > 0) {
-                                $row = $result->fetch_assoc();
-                                echo "<div class='cart-item'>";
-                                echo "<div class='item-details'>";
-                                echo "<h3>" . htmlspecialchars($row['book_title'], ENT_QUOTES, "UTF-8") . "</h3>";
-                                echo "<p>$ " . htmlspecialchars($row['book_price'], ENT_QUOTES, "UTF-8") . "</p>";
-                                echo "</div>";
-                                echo "<form method='post'>";
-                                echo "<input type='hidden' name='itemId' value='".$itemId."'>";
-                                echo "<button type='submit' name='removeItem' class='remove-button'>Remove</button>";
-                                echo "</form>";
-                                echo "</div>";
-                            } else {
-                                echo "<div class='cart-item'>";
-                                echo "<p>This book is no longer available.</p>";
-                                echo "<form method='post'>";
-                                echo "<input type='hidden' name='itemId' value='" . (int) $itemId . "'>";
-                                echo "<button type='submit' name='removeItem' class='remove-button'>Remove</button>";
-                                echo "</form>";
-                                echo "</div>";
-                            }
-                            $stmt->close();
-                        }
-                    } else {
-                        echo "<p>Your cart is empty.</p>";
-                    }
-                } else {
-                    echo "<p>Please Login</p>";
-                }
-                ?>
-            </div>
-            <div class="cart-total">
-                <?php
-                if ($purchaseError !== "") {
-                    echo "<p class='purchase-message'>" . htmlspecialchars($purchaseError, ENT_QUOTES, "UTF-8") . "</p>";
-                }
-                if (!empty($purchasedBooks)) {
-                    echo "<h3>Books purchased</h3>";
-                    echo "<ul>";
-                    foreach ($purchasedBooks as $book) {
-                        echo "<li>Book Id: " . (int) $book["book_id"] . " - Title: "
-                            . htmlspecialchars($book["book_title"], ENT_QUOTES, "UTF-8") . "</li>";
-                    }
-                    echo "</ul>";
-                    echo "<h3>Total Price:</h3>";
-                    echo "<div class='total-price'>";
-                    echo "<p>$ " . number_format($purchaseTotal, 2) . "</p>";
-                    echo "</div>";
-                }
-                if (!empty($unavailableBooks)) {
-                    echo "<p class='purchase-message'>These books were no longer available and were not purchased: "
-                        . htmlspecialchars(implode(", ", array_map("intval", $unavailableBooks)), ENT_QUOTES, "UTF-8")
-                        . "</p>";
-                }
-                ?>
-            </div>
+  <?php if ($purchased): ?>
+    <section class="card">
+      <h2>Thanks for your purchase</h2>
+      <?php foreach ($purchased as $book): ?>
+        <div class="list-row">
+          <p><?php echo e($book['book_title']); ?></p>
+          <p>RM <?php echo e($book['book_price']); ?></p>
         </div>
-        <div class="purchase-button">
-            <?php if ($userId > 0 && !empty($_SESSION[$cartKey])): ?>
-                <form method='post'>
-                    <input type='submit' name='purchase' value='Purchase' class="btn">
-                </form>
-            <?php endif; ?>
-        </div>
-    </div>
+      <?php endforeach; ?>
+      <div class="total">
+        <span>Total paid</span>
+        <span>RM <?php echo number_format(array_sum(array_column($purchased, 'book_price')), 2); ?></span>
+      </div>
+    </section>
+  <?php endif; ?>
+  <?php if ($unavailableCount): ?>
+    <p class="message error"><?php echo $unavailableCount; ?> book(s) were no longer available and were not purchased.</p>
+  <?php endif; ?>
 
-    <?php
-    // Close database connection
-    $conn->close();
-    ?>
-    <?php include 'footer.php'; ?> 
-</body>
-</html>
+  <section class="card">
+    <?php if (!$cart): ?>
+      <p class="muted">Your cart is empty. <a href="itemListPage.php">Browse books</a></p>
+    <?php else: ?>
+      <?php foreach ($cart as $bookId): ?>
+        <div class="list-row">
+          <?php if (isset($books[$bookId])): ?>
+            <div>
+              <h3><?php echo e($books[$bookId]['book_title']); ?></h3>
+              <p class="muted">RM <?php echo e($books[$bookId]['book_price']); ?></p>
+            </div>
+          <?php else: ?>
+            <p class="muted">This book is no longer available.</p>
+          <?php endif; ?>
+          <form method="post">
+            <button class="btn-danger" type="submit" name="removeItem" value="<?php echo (int) $bookId; ?>">Remove</button>
+          </form>
+        </div>
+      <?php endforeach; ?>
+      <form class="total" method="post">
+        <span>Total: RM <?php echo number_format(array_sum(array_column($books, 'book_price')), 2); ?></span>
+        <input type="submit" name="purchase" value="Purchase">
+      </form>
+    <?php endif; ?>
+  </section>
+</main>
+<?php include 'footer.php'; ?>
