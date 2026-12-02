@@ -1,3 +1,5 @@
 <footer>
-    <p>&copy; 2024 Best Books Catalogue</p>
+  <p>&copy; <?php echo date('Y'); ?> Best Books Catalogue</p>
 </footer>
+</body>
+</html>
